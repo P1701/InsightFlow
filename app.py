@@ -46,8 +46,31 @@ with col2:
 # Convert join_date from text to datetime
 df["join_date"] = pd.to_datetime(df["join_date"])
 
-# Extract the year and month of each member's first join
+# Create a list of available reporting months
 df["join_month"] = df["join_date"].dt.to_period("M")
+
+available_months = sorted(
+    df["join_month"].astype(str).unique(),
+    reverse=True
+)
+
+# Let the user select a month
+selected_month = st.selectbox(
+    "Select reporting month",
+    options=available_months,
+    index=0,
+    key="reporting_month_v2"
+)
+
+# Filter members for the selected month
+filtered_members = df[
+    df["join_month"].astype(str) == selected_month
+]
+
+st.metric(
+    "New Members in Selected Month",
+    filtered_members["member_id"].nunique()
+)
 
 # Count new members for each month
 monthly_growth = (
