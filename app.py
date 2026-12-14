@@ -1,6 +1,10 @@
 
 import streamlit as st
 import pandas as pd
+from utils.data_processing import (
+    load_membership_data,
+    calculate_membership_metrics
+)
 
 
 # Configure the application
@@ -23,31 +27,15 @@ st.write(
 st.info("Currently using fictional demonstration data.")
 
 # Load membership data
-df = pd.read_csv("data/members.csv")
+df = load_membership_data("data/members.csv")
 
 # Display the membership records
 st.subheader("Membership Records")
-st.dataframe(df, use_container_width=True)
+st.dataframe(df, width="stretch")
 
 # Calculate membership metrics
-total_members = df["member_id"].nunique()
-active_members = df[df["status"] == "Active"]["member_id"].nunique()
+total_members, active_members = calculate_membership_metrics(df)
 
-# Display metrics
-col1, col2 = st.columns(2)
-
-with col1:
-    st.metric("Total Members", total_members)
-
-with col2:
-    st.metric("Active Members", active_members)
-
-
-# Convert join_date from text to datetime
-df["join_date"] = pd.to_datetime(df["join_date"])
-
-# Create a list of available reporting months
-df["join_month"] = df["join_date"].dt.to_period("M")
 
 available_months = sorted(
     df["join_month"].astype(str).unique(),
@@ -59,6 +47,9 @@ selected_month = st.selectbox(
     "Select reporting month",
     options=available_months,
     index=0,
+    format_func=lambda month: pd.Period(
+        month, freq="M"
+    ).strftime("%B %Y"),
     key="reporting_month_v2"
 )
 
@@ -67,10 +58,47 @@ filtered_members = df[
     df["join_month"].astype(str) == selected_month
 ]
 
-st.metric(
-    "New Members in Selected Month",
-    filtered_members["member_id"].nunique()
+# Count new members in each month
+monthly_counts = (
+    df.groupby("join_month")["member_id"]
+    .nunique()
+    .sort_index()
 )
+
+# Current month's new members
+current_month = pd.Period(selected_month, freq="M")
+current_count = monthly_counts.get(current_month, 0)
+
+# Previous calendar month's new members
+previous_month = current_month - 1
+previous_count = monthly_counts.get(previous_month, 0)
+
+# Calculate percentage growth
+if previous_count > 0:
+    growth_rate = (
+        (current_count - previous_count) / previous_count
+    ) * 100
+    growth_text = f"{growth_rate:+.1f}% vs previous month"
+else:
+    growth_text = "N/A — no previous-month members"
+
+# Display membership overview
+st.subheader("Membership Overview")
+
+col1, col2, col3 = st.columns(3)
+
+with col1:
+    st.metric("Total Members", total_members)
+
+with col2:
+    st.metric("Active Members", active_members)
+
+with col3:
+    st.metric(
+        "New Members",
+        current_count,
+        delta=growth_text
+    )
 
 # Count new members for each month
 monthly_growth = (
