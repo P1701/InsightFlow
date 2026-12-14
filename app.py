@@ -3,7 +3,8 @@ import streamlit as st
 import pandas as pd
 from utils.data_processing import (
     load_membership_data,
-    calculate_membership_metrics
+    calculate_membership_metrics,
+    calculate_members_by_source
 )
 
 
@@ -117,4 +118,17 @@ st.bar_chart(
     monthly_growth,
     x="join_month",
     y="new_members"
+)
+
+# Outreach analytics
+st.subheader("Outreach Performance")
+
+# Calculate members by acquisition source
+source_counts = calculate_members_by_source(filtered_members)
+
+# Display the results
+st.bar_chart(
+    source_counts,
+    x="source",
+    y="member_count"
 )

@@ -28,3 +28,16 @@ def calculate_membership_metrics(df):
     ]["member_id"].nunique()
 
     return total_members, active_members
+
+def calculate_members_by_source(df):
+    """
+    Count how many unique members came from each source.
+    """
+    source_counts = (
+        df.groupby("source")["member_id"]
+        .nunique()
+        .reset_index(name="member_count")
+        .sort_values("member_count", ascending=False)
+    )
+
+    return source_counts
