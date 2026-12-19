@@ -1,0 +1,13 @@
+
+request_id,request_date,issue_type,resolution_status,duration_minutes
+R001,2026-12-01,Login,Resolved,10
+R002,2026-12-01,Registration,Resolved,15
+R003,2026-12-02,Payment,Resolved,20
+R004,2026-12-03,Login,Resolved,5
+R005,2026-12-03,Registration,Follow-up Needed,25
+R006,2026-12-04,Course Information,Resolved,10
+R007,2026-12-05,Login,Resolved,15
+R008,2026-12-07,Registration,Resolved,10
+R009,2026-12-08,Payment,Follow-up Needed,30
+R010,2026-12-10,Registration,Resolved,15
+

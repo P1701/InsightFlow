@@ -4,7 +4,10 @@ import pandas as pd
 from utils.data_processing import (
     load_membership_data,
     calculate_membership_metrics,
-    calculate_members_by_source
+    calculate_members_by_source,
+    validate_support_data,
+    calculate_support_metrics,
+    calculate_issues_by_type
 )
 
 
@@ -26,6 +29,36 @@ st.write(
 )
 
 st.info("Currently using fictional demonstration data.")
+
+
+st.subheader("Data Management")
+
+# Allow staff to upload registration support data
+uploaded_file = st.file_uploader(
+    "Upload registration support data",
+    type=["csv", "xlsx"]
+)
+
+# Use uploaded data or the fictional sample
+source = uploaded_file if uploaded_file is not None else "data/support_requests.csv"
+support_df = None
+try:
+    if uploaded_file is not None and uploaded_file.name.lower().endswith(".xlsx"):
+        raw_support = pd.read_excel(source, dtype={"request_id": "string"})
+    else:
+        raw_support = pd.read_csv(source, dtype={"request_id": "string"})
+except Exception:
+    # CSV and Excel readers can raise different parser, archive and XML errors.
+    if uploaded_file is None:
+        st.error("Could not read data/support_requests.csv. Check the sample file.")
+    else:
+        st.error("Could not read the upload. Use a UTF-8 CSV or a valid .xlsx "
+                 "workbook with column names in the first row.")
+else:
+    support_df, errors = validate_support_data(raw_support)
+    for error in errors:
+        st.error(error)
+
 
 # Load membership data
 df = load_membership_data("data/members.csv")
@@ -131,4 +164,41 @@ st.bar_chart(
     source_counts,
     x="source",
     y="member_count"
+)
+
+# Registration support analytics
+st.subheader("Registration Support")
+
+if support_df is None:
+    st.info("Support metrics are unavailable until the data errors above are fixed.")
+    st.stop()
+
+# Calculate support metrics
+total_requests, resolved_requests, avg_duration = (
+    calculate_support_metrics(support_df)
+)
+
+# Display support metrics
+col1, col2, col3 = st.columns(3)
+
+with col1:
+    st.metric("Support Requests", total_requests)
+
+with col2:
+    st.metric("Resolved Requests", resolved_requests)
+
+with col3:
+    st.metric("Avg. Support Time", f"{avg_duration:.1f} min")
+
+
+# Analyze the most common support issues
+issue_counts = calculate_issues_by_type(support_df)
+
+# Display support issues chart
+st.subheader("Most Common Support Issues")
+
+st.bar_chart(
+    issue_counts,
+    x="issue_type",
+    y="request_count"
 )
