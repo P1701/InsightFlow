@@ -62,7 +62,8 @@ class SupportValidationTests(unittest.TestCase):
     def test_dashboard_uploads_and_recovery(self):
         app = AppTest.from_file("../app.py", default_timeout=15).run()
         self.assertFalse(app.exception)
-        self.assertEqual(len(app.metric), 6)
+        self.assertEqual(len(app.tabs[0].metric), 6)
+        self.assertEqual(len(app.tabs[3].metric), 3)
         excel = BytesIO()
         fictional_requests().to_excel(excel, index=False)
         csv = fictional_requests().to_csv(index=False).encode()
@@ -82,4 +83,7 @@ class SupportValidationTests(unittest.TestCase):
                     self.assertEqual(len(app.metric), 3)
                 else:
                     self.assertFalse(app.error)
-                    self.assertEqual([m.value for m in app.metric[3:5]], ["2", "1"])
+                    self.assertEqual([m.value for m in app.metric[3:5]], ["2", "50.0%"])
+                    self.assertIn("1 of 2 requests resolved", [c.value for c in app.tabs[3].caption])
+                    self.assertEqual([m.value for m in app.tabs[3].metric],
+                                     [m.value for m in app.tabs[0].metric[3:]])
