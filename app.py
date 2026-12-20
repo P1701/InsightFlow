@@ -2,6 +2,11 @@
 import altair as alt
 import streamlit as st
 import pandas as pd
+from utils.membership_periods import (
+    calculate_renewal_kpis,
+    classify_renewal_outcomes,
+    validate_membership_periods,
+)
 from utils.data_processing import (
     load_membership_data,
     calculate_membership_metrics,
@@ -206,6 +211,97 @@ def records(label, data):
         st.dataframe(data, hide_index=True, width="stretch", height="auto")
 
 
+def renewal_chart(history, cutoff):
+    due = history.loc[history.renewal_due].copy()
+    if due.empty:
+        st.info("No renewals were due by this cutoff.")
+        return
+
+    due["renewed"] = due.renewal_outcome.isin(["On-time renewal", "Late renewal"])
+    monthly = due.groupby(due.end_date.dt.to_period("M")).agg(
+        Due=("period_id", "size"), Renewed=("renewed", "sum"),
+        LastDeadline=("renewal_deadline", "max"),
+    )
+    monthly["Month"] = monthly.index.strftime("%b %Y")
+    monthly["Rate"] = monthly.Renewed / monthly.Due
+    monthly["Status"] = "Provisional"
+    monthly.loc[monthly.LastDeadline < cutoff, "Status"] = "Final"
+    bars = alt.Chart(monthly.reset_index(drop=True)).mark_bar(
+        cornerRadiusEnd=4, size=36
+    ).encode(
+        x=alt.X("Month:N", sort=None, title=None, axis=alt.Axis(labelAngle=0)),
+        y=alt.Y("Rate:Q", title=None, scale=alt.Scale(domain=[0, 1]),
+                axis=alt.Axis(format=".0%", tickCount=5)),
+        color=alt.Color("Status:N", title=None, scale=alt.Scale(
+            domain=["Final", "Provisional"], range=["#08796F", "#3659B8"])),
+        tooltip=["Month:N", "Status:N", "Renewed:Q", "Due:Q",
+                 alt.Tooltip("Rate:Q", format=".1%")],
+    )
+    st.altair_chart(bars.properties(height=200), width="stretch")
+
+
+def show_renewals():
+    snapshot = pd.Timestamp("2026-12-19")
+    st.subheader("Renewal performance")
+    try:
+        raw = pd.read_csv("data/membership_periods.csv")
+    except (OSError, ValueError):
+        st.error("Unable to read data/membership_periods.csv. Check the history file.")
+        return
+    periods, errors = validate_membership_periods(raw, df, as_of_date=snapshot)
+    if errors:
+        for error in errors:
+            st.error(error)
+        return
+
+    cutoff = st.date_input(
+        "Renewal reporting cutoff", value=snapshot.date(),
+        min_value=periods.confirmed_date.min().date(), max_value=snapshot.date(),
+        format="YYYY-MM-DD", width=240,
+    )
+    if cutoff is None:
+        st.info("Choose a reporting cutoff to see renewals.")
+        return
+    cutoff = pd.Timestamp(cutoff)
+    st.caption(f"All renewal opportunities through {cutoff:%B %d, %Y} · "
+               "Independent of the reporting month above · 30-day grace period")
+    history = classify_renewal_outcomes(periods, as_of_date=cutoff)
+    results = calculate_renewal_kpis(periods, as_of_date=cutoff)
+    due = results["provisional"]
+    closed = results["finalized"]
+
+    def percent(rate):
+        return "N/A" if rate is None else f"{rate:.1%}"
+
+    kpi_row([
+        ("Renewals due", due["eligible"], None),
+        ("Provisional renewal rate", percent(due["renewal_rate"]), None),
+        ("Finalized renewal rate", percent(closed["renewal_rate"]), None),
+    ], notes={
+        "Renewals due": f"{due['pending']} pending · {due['lapsed']} lapsed",
+        "Provisional renewal rate": f"{due['renewed']} renewed out of {due['eligible']} due",
+        "Finalized renewal rate": f"{closed['renewed']} renewed out of {closed['eligible']} closed windows",
+    })
+    kpi_row([
+        ("On-time rate", percent(due["on_time_rate"]), None),
+        ("Finalized lapse rate", percent(closed["lapse_rate"]), None),
+        ("Expiring in 30 days", results["expiring_next_30_days"], None),
+    ], notes={
+        "On-time rate": f"{due['on_time']} on time · {due['late']} late",
+        "Finalized lapse rate": f"{closed['lapsed']} lapsed out of {closed['eligible']} closed windows",
+        "Expiring in 30 days": "Active members without continuous renewal",
+    })
+    st.caption(f"{results['reactivated_members']} reactivated members · "
+               "Finalized rates exclude all open grace periods, including early renewals.")
+    st.markdown("**Renewal rate by expiration month**")
+    st.caption("Renewed periods divided by periods due. Monthly figures stay provisional "
+               "until every grace period closes.")
+    renewal_chart(history, cutoff)
+    for name in ["start_date", "end_date", "confirmed_date", "renewal_deadline"]:
+        history[name] = history[name].dt.date
+    records("Membership history · Confirmed by cutoff", history)
+
+
 monthly_growth = monthly_counts.reset_index(name="new_members")
 monthly_growth["Month"] = monthly_growth["join_month"].dt.strftime("%b %Y")
 if not latest_join.is_month_end:
@@ -231,6 +327,8 @@ with membership:
         st.caption(f"* Partial month through {latest_join:%B %d, %Y}.")
     records("Monthly totals", monthly_growth)
     records("Membership records", df)
+    st.divider()
+    show_renewals()
 
 with outreach:
     st.subheader("Outreach performance")

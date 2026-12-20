@@ -1,5 +1,7 @@
+from datetime import date
 import unittest
 
+import pyarrow as pa
 from streamlit.testing.v1 import AppTest
 
 
@@ -16,7 +18,7 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(len(overview.metric), 6)
         self.assertEqual(len(management.file_uploader), 1)
         for tab in (membership, outreach, support):
-            self.assertEqual(len(tab.expander), 2)
+            self.assertEqual(len(tab.expander), 3 if tab is membership else 2)
             for panel in tab.expander:
                 self.assertEqual(len(panel.dataframe), 1)
 
@@ -56,3 +58,26 @@ class DashboardTests(unittest.TestCase):
         self.assertFalse(app.tabs[3].dataframe)
         self.assertTrue(app.tabs[1].dataframe)
         self.assertTrue(app.tabs[2].dataframe)
+
+    def test_renewal_snapshot_and_monthly_chart(self):
+        tab = self.app.tabs[1]
+        self.assertEqual(tab.date_input[0].value, date(2026, 12, 19))
+        self.assertEqual([m.value for m in tab.metric],
+                         ["9", "66.7%", "75.0%", "55.6%", "25.0%", "3"])
+        self.assertEqual(len(tab.dataframe[-1].value), 18)
+        chart = tab.get("vega_lite_chart")[-1]
+        data = pa.ipc.open_stream(chart.proto.datasets[0].data.data).read_all()
+        self.assertEqual(data["Month"].to_pylist(), ["Oct 2026", "Nov 2026", "Dec 2026"])
+        self.assertEqual(data["Rate"].to_pylist(), [0.5, 1.0, 0.6])
+        self.assertEqual(data["Status"].to_pylist(), ["Final", "Final", "Provisional"])
+
+    def test_renewal_cutoff_does_not_change_overview(self):
+        app = self.app
+        before = [m.value for m in app.tabs[0].metric]
+        app.date_input[0].set_value(date(2026, 9, 3)).run()
+        self.assertFalse(app.exception)
+        tab = app.tabs[1]
+        self.assertEqual([m.value for m in tab.metric][:3], ["0", "N/A", "N/A"])
+        self.assertEqual(tab.dataframe[-1].value.period_id.tolist(), ["P001"])
+        self.assertIn("No renewals", tab.info[0].value)
+        self.assertEqual([m.value for m in app.tabs[0].metric], before)

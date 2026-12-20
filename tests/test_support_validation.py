@@ -80,7 +80,8 @@ class SupportValidationTests(unittest.TestCase):
                 self.assertFalse(app.exception)
                 if expected:
                     self.assertIn(expected, app.error[0].value)
-                    self.assertEqual(len(app.metric), 3)
+                    self.assertEqual(len(app.tabs[0].metric), 3)
+                    self.assertFalse(app.tabs[3].metric)
                 else:
                     self.assertFalse(app.error)
                     self.assertEqual([m.value for m in app.metric[3:5]], ["2", "50.0%"])
