@@ -15,10 +15,10 @@ class DashboardTests(unittest.TestCase):
             "Overview", "Membership", "Outreach", "Registration Support", "Data Management"
         ])
         overview, membership, outreach, support, management = self.app.tabs
-        self.assertEqual(len(overview.metric), 6)
+        self.assertEqual(len(overview.metric), 3)
         self.assertEqual(len(management.file_uploader), 1)
         for tab in (membership, outreach, support):
-            self.assertEqual(len(tab.expander), 3 if tab is membership else 2)
+            self.assertEqual(len(tab.expander), 4 if tab is membership else 2)
             for panel in tab.expander:
                 self.assertEqual(len(panel.dataframe), 1)
 
@@ -26,7 +26,7 @@ class DashboardTests(unittest.TestCase):
         app = self.app
         self.assertEqual([m.value for m in app.tabs[3].metric], ["10", "80.0%", "15.5 min"])
         for tab in (app.tabs[0], app.tabs[3]):
-            self.assertIn("8 of 10 requests resolved", [c.value for c in tab.caption])
+            self.assertTrue(any("8 of 10 requests resolved" in c.value for c in tab.caption))
         self.assertIn("provisional", app.metric[2].label)
         self.assertTrue(any("Dec 1–7, 2026 (2) vs Nov 1–7, 2026 (1)" in c.value
                             for c in app.tabs[0].caption))
@@ -47,7 +47,7 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(app.metric[2].label, "New Members")
         self.assertEqual(app.metric[2].delta, "+33.3% vs previous month")
         self.assertEqual(len(app.tabs[2].dataframe[1].value), 4)
-        self.assertEqual(len(app.tabs[1].dataframe[1].value), 12)
+        self.assertEqual(len(app.tabs[1].dataframe[-1].value), 12)
 
     def test_bad_upload_keeps_other_sections_available(self):
         app = self.app
@@ -63,8 +63,13 @@ class DashboardTests(unittest.TestCase):
         tab = self.app.tabs[1]
         self.assertEqual(self.app.date_input[0].value, date(2026, 12, 19))
         self.assertEqual([m.value for m in tab.metric],
-                         ["9", "66.7%", "75.0%", "55.6%", "25.0%", "3"])
-        self.assertEqual(len(tab.dataframe[-1].value), 18)
+                         ["9", "66.7%", "2"])
+        details = tab.dataframe[0].value
+        self.assertEqual(details["Rate"].tolist(), ["66.7%", "75.0%"])
+        self.assertEqual(details["On-time rate"].iloc[0], "55.6%")
+        self.assertIn("25.0%", tab.expander[0].markdown[0].value)
+        self.assertIn("3 active members", tab.expander[0].caption[0].value)
+        self.assertEqual(len(tab.dataframe[1].value), 18)
         chart = tab.get("vega_lite_chart")[-1]
         data = pa.ipc.open_stream(chart.proto.datasets[0].data.data).read_all()
         self.assertEqual(data["Month"].to_pylist(), ["Oct 2026", "Nov 2026", "Dec 2026"])
@@ -77,8 +82,8 @@ class DashboardTests(unittest.TestCase):
         app.date_input[0].set_value(date(2026, 9, 3)).run()
         self.assertFalse(app.exception)
         tab = app.tabs[1]
-        self.assertEqual([m.value for m in tab.metric][:3], ["0", "N/A", "N/A"])
-        self.assertEqual(tab.dataframe[-1].value.period_id.tolist(), ["P001"])
+        self.assertEqual([m.value for m in tab.metric][:3], ["0", "N/A", "0"])
+        self.assertEqual(tab.dataframe[1].value.period_id.tolist(), ["P001"])
         self.assertIn("No renewals", tab.info[0].value)
         self.assertEqual([m.value for m in app.tabs[0].metric], before)
 
@@ -129,3 +134,14 @@ class DashboardTests(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertEqual(app.tabs[0].metric[2].value, "4")
         self.assertEqual([d.value for d in app.date_input], [date(2026, 11, 19)] * 2)
+
+    def test_compact_layout_and_basis_sync(self):
+        app = self.app
+        self.assertEqual([len(t.get("vega_lite_chart")) for t in app.tabs[:3]], [1, 1, 2])
+        app.tabs[2].radio[0].set_value("Finalized").run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.tabs[1].radio[0].value, "Finalized")
+        self.assertEqual([m.value for m in app.tabs[1].metric], ["4", "75.0%", "1"])
+        app.tabs[1].radio[0].set_value("Provisional").run()
+        self.assertEqual(app.tabs[2].radio[0].value, "Provisional")
+        self.assertEqual(app.tabs[2].metric[2].value, "66.7%")

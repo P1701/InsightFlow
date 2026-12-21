@@ -148,8 +148,7 @@ def kpi_row(cards, notes=None):
 
 
 with overview:
-    st.markdown("#### Membership")
-    st.caption(f"Totals cover all records. New members and outreach reflect {month_label}.")
+    st.caption(f"Total and active members · Current snapshot   |   New members · {month_label} (selected in Outreach)")
     if partial_month:
         detail = f"{current_month:%b} 1–{latest_join.day}, {current_month.year} ({current_count})"
         if previous_count is not None:
@@ -172,15 +171,15 @@ else:
     issue_counts = calculate_issues_by_type(support_df)
     support_source = "Uploaded file" if uploaded_file is not None else "Sample file"
     management.success(f"{support_source} validated · {total_requests:,} requests")
-    for section in (overview, support):
-        with section:
-            st.markdown("#### Registration support")
-            st.caption(f"{support_source} · All request dates")
-            kpi_row([
-                ("Support Requests", total_requests, None),
-                ("Resolution Rate", resolution_rate, None),
-                ("Avg. Support Time", f"{avg_duration:.1f} min", None),
-            ], notes={"Resolution Rate": resolution_note})
+    overview.caption(f"Support · {support_source} · All request dates · {resolution_note} ({resolution_rate})")
+    with support:
+        st.subheader("Registration support")
+        st.caption(f"{support_source} · All request dates")
+        kpi_row([
+            ("Support Requests", total_requests, None),
+            ("Resolution Rate", resolution_rate, None),
+            ("Avg. Support Time", f"{avg_duration:.1f} min", None),
+        ], notes={"Resolution Rate": resolution_note})
 
 
 def count_chart(data, category, count, color, horizontal=False):
@@ -255,29 +254,33 @@ def load_renewal_report():
     return periods, snapshot
 
 
-def sync_cutoff(changed_key, other_key):
+def sync_filter(changed_key, other_key):
     # Streamlit calls this before rerunning either tab.
     st.session_state[other_key] = st.session_state[changed_key]
 
 
 def render_renewal_section(report, key, other_key, render):
     periods, snapshot = report
-    cutoff = st.date_input(
+    date_col, basis_col = st.columns(2)
+    cutoff = date_col.date_input(
         "Renewal reporting cutoff", value=snapshot.date(),
         min_value=periods.confirmed_date.min().date(), max_value=snapshot.date(),
-        format="YYYY-MM-DD", help="Shared by Membership and Outreach.",
-        width=260, key=key, on_change=sync_cutoff, args=(key, other_key),
+        format="YYYY-MM-DD", key=key, on_change=sync_filter, args=(key, other_key),
+    )
+    basis = basis_col.radio(
+        "Reporting basis", ["Provisional", "Finalized"], horizontal=True,
+        key=key + "_basis", on_change=sync_filter, args=(key + "_basis", other_key + "_basis"),
     )
     if cutoff is None:
         st.info("Choose a reporting cutoff to see renewals.")
         return
-    render(periods, pd.Timestamp(cutoff))
+    scope = ("All periods due, including pending renewals" if basis == "Provisional"
+             else "Only periods past the 30-day grace deadline")
+    st.caption(f"{scope} through {cutoff:%B %d, %Y} · Date and basis shared by Membership and Outreach")
+    render(periods, pd.Timestamp(cutoff), basis == "Finalized")
 
 
-def show_renewals(periods, cutoff):
-    st.subheader("Renewal performance")
-    st.caption(f"All renewal opportunities through {cutoff:%B %d, %Y} · "
-               "Independent of the acquisition month · 30-day grace period")
+def show_renewals(periods, cutoff, finalized):
     history = classify_renewal_outcomes(periods, as_of_date=cutoff)
     results = calculate_renewal_kpis(periods, as_of_date=cutoff)
     due = results["provisional"]
@@ -286,45 +289,41 @@ def show_renewals(periods, cutoff):
     def percent(rate):
         return "N/A" if rate is None else f"{rate:.1%}"
 
+    summary = closed if finalized else due
     kpi_row([
-        ("Renewals due", due["eligible"], None),
-        ("Provisional renewal rate", percent(due["renewal_rate"]), None),
-        ("Finalized renewal rate", percent(closed["renewal_rate"]), None),
-    ], notes={
-        "Renewals due": f"{due['pending']} pending · {due['lapsed']} lapsed",
-        "Provisional renewal rate": f"{due['renewed']} renewed out of {due['eligible']} due",
-        "Finalized renewal rate": f"{closed['renewed']} renewed out of {closed['eligible']} closed windows",
-    })
-    kpi_row([
-        ("On-time rate", percent(due["on_time_rate"]), None),
-        ("Finalized lapse rate", percent(closed["lapse_rate"]), None),
-        ("Expiring in 30 days", results["expiring_next_30_days"], None),
-    ], notes={
-        "On-time rate": f"{due['on_time']} on time · {due['late']} late",
-        "Finalized lapse rate": f"{closed['lapsed']} lapsed out of {closed['eligible']} closed windows",
-        "Expiring in 30 days": "Active members without continuous renewal",
-    })
-    st.caption(f"{results['reactivated_members']} reactivated members · "
-               "Finalized rates exclude all open grace periods, including early renewals.")
+        ("Closed windows" if finalized else "Renewals due", summary["eligible"], None),
+        ("Renewal rate", percent(summary["renewal_rate"]), None),
+        ("Lapsed", closed["lapsed"], None) if finalized else ("Pending", due["pending"], None),
+    ], notes={"Renewal rate": f"{summary['renewed']} of {summary['eligible']} renewed"})
+
+    with st.expander("Additional renewal metrics"):
+        comparison = pd.DataFrame([
+            {"Basis": label, "Eligible": row["eligible"], "Renewed": row["renewed"],
+             "Rate": percent(row["renewal_rate"]), "On time": row["on_time"],
+             "On-time rate": percent(row["on_time_rate"]), "Late": row["late"],
+             "Lapsed": row["lapsed"]}
+            for label, row in [("Provisional", due), ("Finalized", closed)]
+        ])
+        st.dataframe(comparison, hide_index=True, width="stretch")
+        st.write(f"Finalized lapse rate **{percent(closed['lapse_rate'])}** · "
+                 f"**{results['reactivated_members']}** members reactivated through the cutoff")
+        st.caption(f"{results['expiring_next_30_days']} active members expire in the next "
+                   "30 days without a confirmed continuous renewal.")
+
     st.markdown("**Renewal rate by expiration month**")
-    st.caption("Renewed periods divided by periods due. Monthly figures stay provisional "
-               "until every grace period closes.")
+    st.caption("All periods due through the cutoff, regardless of card selection. "
+               "Months stay provisional until all 30-day grace periods close.")
     renewal_chart(history, cutoff)
     for name in ["start_date", "end_date", "confirmed_date", "renewal_deadline"]:
         history[name] = history[name].dt.date
     records("Membership history · Confirmed by cutoff", history)
 
 
-def show_channel_renewals(periods, cutoff):
-    st.subheader("Renewal effectiveness by channel")
-    st.caption(f"Original acquisition source · Through {cutoff:%B %d, %Y} · "
-               "30-day grace period · Independent of acquisition month")
-    filters, basis = st.columns(2)
+def show_channel_renewals(periods, cutoff, finalized):
     expirations = periods.loc[periods.end_date <= cutoff, "end_date"]
     months = sorted(expirations.dt.to_period("M").astype(str).unique(), reverse=True)
-    month = filters.selectbox("Expiration month", ["All months", *months])
-    finalized = basis.radio("Reporting basis", ["Provisional", "Finalized"],
-                            horizontal=True) == "Finalized"
+    month = st.selectbox("Expiration month", ["All months", *months], width=260,
+                         help="Filters channel renewals only. Acquisition month is independent.")
     options = dict(as_of_date=cutoff, reporting_month=None if month == "All months" else month)
     try:
         channels = calculate_channel_renewal_kpis(periods, df, **options)
@@ -342,11 +341,6 @@ def show_channel_renewals(periods, cutoff):
         ("Renewed", summary["renewed"], None),
         ("Renewal rate", "N/A" if rate is None else f"{rate:.1%}", None),
     ])
-    if finalized:
-        st.caption("Only periods whose grace deadline has passed count, including early renewals.")
-    else:
-        st.caption("All periods due count, including pending renewals.")
-
     table = channels[["source", "acquired_members"]].rename(
         columns={"source": "Channel", "acquired_members": "Acquired"}
     )
@@ -381,36 +375,29 @@ if not latest_join.is_month_end:
 monthly_growth = monthly_growth[["Month", "new_members"]]
 
 with overview:
-    growth_panel, outreach_panel = st.columns(2, border=True)
-    with growth_panel:
-        st.markdown("**New members by month**")
-        count_chart(monthly_growth, "Month", "new_members", "#3659B8")
-        if not latest_join.is_month_end:
-            st.caption(f"* Partial month through {latest_join:%B %d, %Y}.")
-    with outreach_panel:
-        st.markdown(f"**Acquisition sources · {month_label}**")
-        count_chart(source_counts, "source", "member_count", "#08796F", horizontal=True)
-
-with membership:
-    st.subheader("Monthly membership growth")
-    st.caption("Unique joins by calendar month · All records")
+    st.markdown("**New members by month**")
     count_chart(monthly_growth, "Month", "new_members", "#3659B8")
     if not latest_join.is_month_end:
         st.caption(f"* Partial month through {latest_join:%B %d, %Y}.")
+
+with membership:
+    if renewal_report:
+        st.subheader("Renewal performance")
+        render_renewal_section(renewal_report, "membership_cutoff", "outreach_cutoff", show_renewals)
+    st.markdown("**Membership records · All dates**")
     records("Monthly totals", monthly_growth)
     records("Membership records", df)
-    st.divider()
-    if renewal_report:
-        render_renewal_section(renewal_report, "membership_cutoff", "outreach_cutoff", show_renewals)
 
 with outreach:
     st.subheader("Outreach performance")
-    st.caption(f"Unique new members by acquisition source · {month_label}")
+    period = f"Through {latest_join:%B %d, %Y} · Partial month" if partial_month else month_label
+    st.caption(f"New members by original source · {period}")
     count_chart(source_counts, "source", "member_count", "#08796F", horizontal=True)
     records("Source breakdown", source_counts)
     records("New member records", filtered_members)
     if renewal_report:
         st.divider()
+        st.subheader("Renewal effectiveness by channel")
         render_renewal_section(renewal_report, "outreach_cutoff", "membership_cutoff", show_channel_renewals)
 
 if support_df is not None:
