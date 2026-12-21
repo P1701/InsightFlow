@@ -8,19 +8,39 @@ InsightFlow is a Streamlit dashboard for exploring membership growth, renewals b
 
 ## Screenshots
 
-Screenshots are coming soon. In the live demo, start with **Overview** for monthly growth, then compare renewal rates in **Membership** and **Outreach**.
+![Overview showing 12 members, 10 active members, and monthly registrations](docs/screenshots/overview.png)
 
-<!-- Replace the preview text above and uncomment each image as its file is added.
-![Overview with monthly membership growth](docs/screenshots/overview.png)
+<details>
+<summary>Membership · Renewal performance</summary>
 
-![Membership renewal rates and expiration trend](docs/screenshots/membership.png)
+![Nine periods due, a provisional renewal rate of 66.7%, and renewal rates by expiration month](docs/screenshots/membership.png)
 
-![Outreach renewal rates by acquisition channel](docs/screenshots/outreach.png)
+</details>
 
-![Registration support metrics and common issues](docs/screenshots/registration-support.png)
+<details>
+<summary>Outreach · Acquisition and renewal by channel</summary>
 
-![Data Management with fictional support file validation](docs/screenshots/data-management.png)
--->
+![December registrations attributed to Email and Library](docs/screenshots/outreach.png)
+
+![Renewal rates and eligible period counts by acquisition channel](docs/screenshots/channel-renewals.png)
+
+</details>
+
+<details>
+<summary>Registration Support · Resolution rate and common issues</summary>
+
+![Ten support requests, 80% resolved, and a breakdown by issue type](docs/screenshots/registration-support.png)
+
+</details>
+
+<details>
+<summary>Data Management · Valid sample and upload errors</summary>
+
+![The sample file passes validation with ten support requests](docs/screenshots/data-management.png)
+
+![Upload errors identify duplicate IDs, an invalid date, negative duration, and an unexpected status](docs/screenshots/upload-validation.png)
+
+</details>
 
 ## Run locally
 

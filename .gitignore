@@ -20,3 +20,6 @@ __pycache__/
 *.sqlite3
 # Local agent configuration
 .github/modernize/
+
+# Private, uncropped dashboard screenshots
+/tests/doc/screenshots/
