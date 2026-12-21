@@ -2,6 +2,7 @@
 import altair as alt
 import streamlit as st
 import pandas as pd
+from utils.channel_analytics import calculate_channel_renewal_kpis
 from utils.membership_periods import (
     calculate_renewal_kpis,
     classify_renewal_outcomes,
@@ -24,10 +25,8 @@ st.set_page_config(
     layout="wide"
 )
 
-title, controls = st.columns([3, 1], vertical_alignment="center")
-with title:
-    st.title("InsightFlow")
-    st.caption("Growth & operations  ·  Fictional demonstration data")
+st.title("InsightFlow")
+st.caption("Growth & operations  ·  Fictional demonstration data")
 
 overview, membership, outreach, support, management = st.tabs([
     "Overview", "Membership", "Outreach", "Registration Support", "Data Management"
@@ -79,14 +78,14 @@ available_months = sorted(
 )
 
 # Let the user select a month
-selected_month = controls.selectbox(
-    "Select reporting month",
+selected_month = outreach.selectbox(
+    "Acquisition month",
     options=available_months,
     index=0,
     format_func=lambda month: pd.Period(
         month, freq="M"
     ).strftime("%B %Y"),
-    key="reporting_month_v2"
+    key="reporting_month_v2", width=260
 )
 
 # Filter members for the selected month
@@ -240,9 +239,8 @@ def renewal_chart(history, cutoff):
     st.altair_chart(bars.properties(height=200), width="stretch")
 
 
-def show_renewals():
+def load_renewal_report():
     snapshot = pd.Timestamp("2026-12-19")
-    st.subheader("Renewal performance")
     try:
         raw = pd.read_csv("data/membership_periods.csv")
     except (OSError, ValueError):
@@ -254,17 +252,32 @@ def show_renewals():
             st.error(error)
         return
 
+    return periods, snapshot
+
+
+def sync_cutoff(changed_key, other_key):
+    # Streamlit calls this before rerunning either tab.
+    st.session_state[other_key] = st.session_state[changed_key]
+
+
+def render_renewal_section(report, key, other_key, render):
+    periods, snapshot = report
     cutoff = st.date_input(
         "Renewal reporting cutoff", value=snapshot.date(),
         min_value=periods.confirmed_date.min().date(), max_value=snapshot.date(),
-        format="YYYY-MM-DD", width=240,
+        format="YYYY-MM-DD", help="Shared by Membership and Outreach.",
+        width=260, key=key, on_change=sync_cutoff, args=(key, other_key),
     )
     if cutoff is None:
         st.info("Choose a reporting cutoff to see renewals.")
         return
-    cutoff = pd.Timestamp(cutoff)
+    render(periods, pd.Timestamp(cutoff))
+
+
+def show_renewals(periods, cutoff):
+    st.subheader("Renewal performance")
     st.caption(f"All renewal opportunities through {cutoff:%B %d, %Y} · "
-               "Independent of the reporting month above · 30-day grace period")
+               "Independent of the acquisition month · 30-day grace period")
     history = classify_renewal_outcomes(periods, as_of_date=cutoff)
     results = calculate_renewal_kpis(periods, as_of_date=cutoff)
     due = results["provisional"]
@@ -302,6 +315,65 @@ def show_renewals():
     records("Membership history · Confirmed by cutoff", history)
 
 
+def show_channel_renewals(periods, cutoff):
+    st.subheader("Renewal effectiveness by channel")
+    st.caption(f"Original acquisition source · Through {cutoff:%B %d, %Y} · "
+               "30-day grace period · Independent of acquisition month")
+    filters, basis = st.columns(2)
+    expirations = periods.loc[periods.end_date <= cutoff, "end_date"]
+    months = sorted(expirations.dt.to_period("M").astype(str).unique(), reverse=True)
+    month = filters.selectbox("Expiration month", ["All months", *months])
+    finalized = basis.radio("Reporting basis", ["Provisional", "Finalized"],
+                            horizontal=True) == "Finalized"
+    options = dict(as_of_date=cutoff, reporting_month=None if month == "All months" else month)
+    try:
+        channels = calculate_channel_renewal_kpis(periods, df, **options)
+    except ValueError as error:
+        st.error(f"Cannot calculate channel renewals. {error}")
+        return
+
+    totals = calculate_renewal_kpis(periods, **options)
+    summary = totals["finalized" if finalized else "provisional"]
+    prefix = "finalized_" if finalized else ""
+    denominator = "Closed windows" if finalized else "Periods due"
+    rate = summary["renewal_rate"]
+    kpi_row([
+        (denominator, summary["eligible"], None),
+        ("Renewed", summary["renewed"], None),
+        ("Renewal rate", "N/A" if rate is None else f"{rate:.1%}", None),
+    ])
+    if finalized:
+        st.caption("Only periods whose grace deadline has passed count, including early renewals.")
+    else:
+        st.caption("All periods due count, including pending renewals.")
+
+    table = channels[["source", "acquired_members"]].rename(
+        columns={"source": "Channel", "acquired_members": "Acquired"}
+    )
+    for label, key in [(denominator, "eligible"), ("Renewed", "renewed"),
+                       ("On time", "on_time"), ("Late", "late"),
+                       ("Pending", "pending"), ("Lapsed", "lapsed")]:
+        table[label] = channels[prefix + key]
+    table["Rate"] = channels[prefix + "renewal_rate"]
+    available = table.dropna(subset=["Rate"])
+    if available.empty:
+        st.info("No eligible renewal periods for this selection.")
+    else:
+        chart = alt.Chart(available).mark_bar(color="#08796F", cornerRadiusEnd=4, size=18).encode(
+            x=alt.X("Rate:Q", scale=alt.Scale(domain=[0, 1]), title=None,
+                    axis=alt.Axis(format=".0%")),
+            y=alt.Y("Channel:N", sort="-x", title=None),
+            tooltip=["Channel:N", "Renewed:Q", f"{denominator}:Q",
+                     alt.Tooltip("Rate:Q", format=".1%")],
+        )
+        st.altair_chart(chart.properties(height=150), width="stretch")
+    table["Rate"] = table["Rate"].map(lambda value: "N/A" if pd.isna(value) else f"{value:.1%}")
+    st.dataframe(table, hide_index=True, width="stretch")
+    st.caption("Acquired counts members through the cutoff. Rates count expiring periods, "
+               "so one member can contribute several times. Compare small samples with care.")
+
+
+renewal_report = load_renewal_report()
 monthly_growth = monthly_counts.reset_index(name="new_members")
 monthly_growth["Month"] = monthly_growth["join_month"].dt.strftime("%b %Y")
 if not latest_join.is_month_end:
@@ -328,7 +400,8 @@ with membership:
     records("Monthly totals", monthly_growth)
     records("Membership records", df)
     st.divider()
-    show_renewals()
+    if renewal_report:
+        render_renewal_section(renewal_report, "membership_cutoff", "outreach_cutoff", show_renewals)
 
 with outreach:
     st.subheader("Outreach performance")
@@ -336,6 +409,9 @@ with outreach:
     count_chart(source_counts, "source", "member_count", "#08796F", horizontal=True)
     records("Source breakdown", source_counts)
     records("New member records", filtered_members)
+    if renewal_report:
+        st.divider()
+        render_renewal_section(renewal_report, "outreach_cutoff", "membership_cutoff", show_channel_renewals)
 
 if support_df is not None:
     with support:
