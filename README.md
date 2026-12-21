@@ -1,8 +1,26 @@
 # InsightFlow
 
+[Open the live demo](https://insightflow-p1701.streamlit.app/)
+
 InsightFlow is a Streamlit dashboard for exploring membership growth, renewals by acquisition channel, and registration support. It runs locally with three bundled CSV files.
 
 **Use fictional data only.** This independent portfolio project uses a fixed demonstration snapshot dated December 19, 2026. It has no live connection to a membership or support system.
+
+## Screenshots
+
+Screenshots are coming soon. In the live demo, start with **Overview** for monthly growth, then compare renewal rates in **Membership** and **Outreach**.
+
+<!-- Replace the preview text above and uncomment each image as its file is added.
+![Overview with monthly membership growth](docs/screenshots/overview.png)
+
+![Membership renewal rates and expiration trend](docs/screenshots/membership.png)
+
+![Outreach renewal rates by acquisition channel](docs/screenshots/outreach.png)
+
+![Registration support metrics and common issues](docs/screenshots/registration-support.png)
+
+![Data Management with fictional support file validation](docs/screenshots/data-management.png)
+-->
 
 ## Run locally
 
